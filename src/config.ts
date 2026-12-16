@@ -36,12 +36,18 @@ export function getSshPassword(customPass?: string): string {
   return pass;
 }
 
-export function getGeminiApiKey(): string {
-  const key = process.env.GEMINI_API_KEY;
+export const DEFAULT_OPENROUTER_MODEL = "google/gemini-3.5-flash-lite";
+
+export function getOpenRouterApiKey(): string {
+  const key = process.env.OPENROUTER_API_KEY;
   if (!key) {
     throw new Error(
-      "GEMINI_API_KEY environment variable is not set.",
+      "OPENROUTER_API_KEY environment variable is not set.",
     );
   }
   return key;
+}
+
+export function getOpenRouterModel(customModel?: string): string {
+  return customModel || process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL;
 }

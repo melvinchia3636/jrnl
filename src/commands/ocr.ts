@@ -8,11 +8,51 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { GoogleGenAI } from "@google/genai";
 import { intro, outro, spinner, log } from "@clack/prompts";
 import pc from "picocolors";
-import { getGeminiApiKey, getJournalDir } from "../config";
+import {
+  getJournalDir,
+  getOpenRouterApiKey,
+  getOpenRouterModel,
+} from "../config";
 import { resizeImage } from "../utils/image";
+
+const OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions";
+
+export function buildOpenRouterPayload(
+  model: string,
+  prompt: string,
+  imageBase64: string,
+  mimeType: string = "image/jpeg",
+) {
+  return {
+    model,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          {
+            type: "image_url",
+            image_url: { url: `data:${mimeType};base64,${imageBase64}` },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export function extractOpenRouterText(data: any): string {
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part: any) => (typeof part === "string" ? part : part?.text ?? ""))
+      .join("");
+  }
+  return "";
+}
+
 
 const PROMPT = `You are a raw OCR transcription engine.
 
@@ -52,13 +92,14 @@ Begin transcription now.`;
 export type OcrOptions = {
   dir?: string;
   force?: boolean;
+  model?: string;
 };
 
 export async function ocrCommand(options: OcrOptions = {}): Promise<void> {
   intro(pc.bgMagenta(pc.black(" JRNL - OCR Transcriber ")));
 
-  const apiKey = getGeminiApiKey();
-  const client = new GoogleGenAI({ apiKey });
+  const apiKey = getOpenRouterApiKey();
+  const model = getOpenRouterModel(options.model);
 
   const baseDir = getJournalDir(options.dir);
   const imagesSubDir = join(baseDir, "images");
@@ -93,6 +134,7 @@ export async function ocrCommand(options: OcrOptions = {}): Promise<void> {
   log.info(
     `Found ${pc.bold(String(imageFiles.length))} image(s) in ${pc.dim(sourceDir)}`,
   );
+  log.info(`Using OpenRouter model ${pc.cyan(model)}`);
 
   const s = spinner();
   let processed = 0;
@@ -137,25 +179,27 @@ export async function ocrCommand(options: OcrOptions = {}): Promise<void> {
 
     try {
       const imageBytes = readFileSync(resized);
-      const response = await client.models.generateContent({
-        model: "gemini-3.5-flash-lite",
-        contents: [
-          {
-            role: "user",
-            parts: [
-              { text: PROMPT },
-              {
-                inlineData: {
-                  mimeType: "image/jpeg",
-                  data: imageBytes.toString("base64"),
-                },
-              },
-            ],
-          },
-        ],
+      const response = await fetch(OPENROUTER_API_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "X-Title": "jrnl",
+        },
+        body: JSON.stringify(
+          buildOpenRouterPayload(model, PROMPT, imageBytes.toString("base64")),
+        ),
       });
 
-      const text = response.text ?? "";
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(
+          `OpenRouter request failed (${response.status} ${response.statusText})${detail ? `: ${detail}` : ""}`,
+        );
+      }
+
+      const data = await response.json();
+      const text = extractOpenRouterText(data);
       writeFileSync(txtPath, text, "utf8");
       s.stop(
         pc.green(

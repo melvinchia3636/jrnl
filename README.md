@@ -17,8 +17,8 @@ This is when the nerdy parts of a programmer come into play.
 
 | Command | Action | Description |
 | :--- | :--- | :--- |
-| `jrnl scan` | **Hardware Scanning** | Prefers a usable local `hp-scan` (HPLIP) installation; otherwise scans over SSH, preferring remote `hp-scan` and falling back to `scanimage`. Auto-increments page filenames (`JRNL-0001.png`) and rotates output counter-clockwise 90° with ImageMagick. |
-| `jrnl ocr` | **AI OCR Transcription** | Batch transcribes handwritten pages using Gemini (`gemini-3.5-flash-lite`) with automatic skip logic for existing transcriptions. |
+| `jrnl scan` | **Hardware Scanning** | Prefers a usable local `hp-scan` (HPLIP) installation and falls back to scanning over SSH, preferring remote `hp-scan` and falling back to `scanimage`. Use `--local` or `--remote` to force a backend. Auto-increments page filenames (`JRNL-0001.png`) and rotates output counter-clockwise 90° with ImageMagick. |
+| `jrnl ocr` | **AI OCR Transcription** | Batch transcribes handwritten pages using OpenRouter (`google/gemini-3.5-flash-lite` by default, override with `--model` / `OPENROUTER_MODEL`) with automatic skip logic for existing transcriptions. |
 | `jrnl group` | **Automated Organization** | Sorts raw scans and transcriptions cleanly into `images/` and `texts/` folders. |
 | `jrnl stats` | **Volume Statistics** | Calculates per-page word counts, character totals, and aggregate volume metrics. |
 | `jrnl pack` | **Hardware-Keyed Encryption** | Scans 2D Data Matrix codes on the physical spine via webcam and Apple Vision, generates lean manifests, and encrypts archives with **AES-256-GCM**. |
@@ -36,7 +36,7 @@ This is when the nerdy parts of a programmer come into play.
 ## 🔬 Technologies Used
 
 ![TypeScript](https://img.shields.io/badge/-TYPESCRIPT-FF0000?style=for-the-badge&logo=typescript&logoColor=white&color=3178C6)
-![Google Gemini](https://img.shields.io/badge/-GOOGLE_GEMINI-FF0000?style=for-the-badge&logo=googlegemini&logoColor=white&color=8E75B2)
+![OpenRouter](https://img.shields.io/badge/-OPENROUTER-000000?style=for-the-badge&logo=openrouter&logoColor=white)
 ![Swift](https://img.shields.io/badge/-SWIFT-FF0000?style=for-the-badge&logo=swift&logoColor=white&color=F05138)
 
 ## ⌨️ Setup
@@ -55,7 +55,7 @@ If you want to run this project on your local machine:
 
 3. (Optional) Configure environment variables in `.env`:
    ```env
-   GEMINI_API_KEY=your_gemini_api_key
+   OPENROUTER_API_KEY=your_openrouter_api_key
    SSH_HOST=raspi@raspi.local
    SSH_PASS=your_ssh_password
    JOURNAL_DIR=~/Desktop/journal

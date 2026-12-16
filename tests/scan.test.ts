@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  buildLocalHpScanArgs,
   buildRemoteHpScanCmd,
   buildRemoteHpScanProbeCmd,
   buildRemoteScanimageCmd,
@@ -39,11 +40,22 @@ describe("Scanner backend selection", () => {
     }
   });
 
+  it("builds local hp-scan args with an explicit page size", () => {
+    const args = buildLocalHpScanArgs("/tmp/out.png");
+    expect(args).toContain("-m");
+    expect(args).toContain("Color");
+    expect(args).toContain("-r");
+    expect(args).toContain("300");
+    expect(args.some((a) => a.startsWith("--size="))).toBe(true);
+    expect(args[args.length - 1]).toBe("/tmp/out.png");
+  });
+
   it("builds an SSH probe that checks hp-scan presence and usability", () => {
     const cmd = buildRemoteHpScanProbeCmd("raspi@raspi.local", "secret");
     expect(cmd).toContain("sshpass -p secret ssh");
     expect(cmd).toContain("command -v hp-scan");
     expect(cmd).toContain("hp-scan");
+    expect(cmd).toContain("--help");
     expect(cmd).toContain("-L");
     expect(cmd).toContain("/Library/Printers/hplip/hp-scan");
   });
@@ -51,6 +63,8 @@ describe("Scanner backend selection", () => {
   it("builds an SSH hp-scan command that streams a temp PNG to stdout", () => {
     const cmd = buildRemoteHpScanCmd("raspi@raspi.local", "secret");
     expect(cmd).toContain("hp-scan");
+    expect(cmd).toContain("--mode=color");
+    expect(cmd).toContain("--size=");
     expect(cmd).toContain("-m Color -r 300");
     expect(cmd).toContain("/tmp/jrnl-scan-");
     expect(cmd).toContain("cat \\$tmp");

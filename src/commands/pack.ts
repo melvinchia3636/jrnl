@@ -28,6 +28,11 @@ export async function packCommand(options: PackOptions = {}): Promise<void> {
 
   log.info(`Target journal: ${pc.dim(dir)}`);
 
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+    log.error(`Journal directory not found: ${dir}`);
+    process.exit(1);
+  }
+
   const s = spinner();
   s.start("Webcam active. Please hold the journal spine to the camera...");
 
