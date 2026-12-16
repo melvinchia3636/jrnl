@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, readdirSync, mkdirSync, statSync } from "node:fs";
+import { accessSync, constants, readdirSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { intro, outro, spinner, log, confirm } from "@clack/prompts";
 import pc from "picocolors";
@@ -99,13 +99,23 @@ export async function scanCommand(options: ScanOptions = {}): Promise<void> {
       pc.green(`Found local hp-scan at ${pc.bold(hpScan)}; using it instead of SSH scanimage.`),
     );
     scanPage = (out) => {
-      // hpaio produces page-oriented output directly, so no rotation is needed.
+      const tmp = `${out}.raw.png`;
       const res = spawnSync(
         hpScan,
-        ["-m", "Color", "-r", "300", "-o", out],
+        ["-m", "Color", "-r", "300", "-o", tmp],
         { stdio: "ignore" },
       );
-      return res.status;
+      if (res.status !== 0) {
+        rmSync(tmp, { force: true });
+        return res.status;
+      }
+      const rotated = spawnSync(
+        "magick",
+        [tmp, "-rotate", "-90", out],
+        { stdio: "ignore" },
+      );
+      rmSync(tmp, { force: true });
+      return rotated.status;
     };
   } else {
     const host = getSshHost(options.host);
@@ -138,8 +148,7 @@ export async function scanCommand(options: ScanOptions = {}): Promise<void> {
       );
       const hpScanCmd = buildRemoteHpScanCmd(host, pass);
       scanPage = (out) => {
-        // hpaio produces page-oriented output directly, so no rotation is needed.
-        const res = spawnSync(`${hpScanCmd} | magick - "${out}"`, {
+        const res = spawnSync(`${hpScanCmd} | magick - -rotate -90 "${out}"`, {
           shell: true,
           stdio: "ignore",
         });
