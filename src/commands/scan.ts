@@ -1,10 +1,36 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { accessSync, constants, readdirSync, mkdirSync, statSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { intro, outro, spinner, log, confirm } from "@clack/prompts";
 import pc from "picocolors";
 import { getJournalDir, getSshHost, getSshPassword } from "../config";
 import { isHostReachable, extractHostname } from "../utils/network";
+
+const HP_SCAN_FALLBACK_PATHS = ["/Library/Printers/hplip/hp-scan"];
+
+function isExecutableFile(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function findHpScan(
+  pathEnv: string = process.env.PATH ?? "",
+): string | null {
+  for (const dir of pathEnv.split(delimiter)) {
+    if (!dir) continue;
+    const candidate = join(dir, "hp-scan");
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  for (const candidate of HP_SCAN_FALLBACK_PATHS) {
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  return null;
+}
 
 export function getNextNumber(dir: string): number {
   const re = /^JRNL-(\d{4})\.png$/;
@@ -33,38 +59,64 @@ export type ScanOptions = {
 export async function scanCommand(options: ScanOptions = {}): Promise<void> {
   intro(pc.bgCyan(pc.black(" JRNL - Scanner ")));
 
-  const host = getSshHost(options.host);
-  const pass = getSshPassword(options.pass);
   const dir = getJournalDir(options.dir);
-  const hostname = extractHostname(host);
-
-  const s = spinner();
-  s.start(`Checking SSH connection to ${pc.cyan(hostname)}:22...`);
-
-  const reachable = await isHostReachable(host, 22, 3000);
-  if (!reachable) {
-    s.stop(pc.red(`Host ${hostname} is unreachable on port 22.`));
-    log.error(
-      "Please verify the Raspberry Pi is powered on and on the same network.",
-    );
-    process.exit(1);
-  }
-
-  s.stop(pc.green(`Host ${hostname} is online.`));
   mkdirSync(dir, { recursive: true });
 
-  const scanCmd = [
-    "sshpass",
-    "-p",
-    pass,
-    "ssh",
-    "-o",
-    "StrictHostKeyChecking=no",
-    "-o",
-    "ConnectTimeout=5",
-    host,
-    `'echo '${pass}' | sudo -S scanimage --format=pnm --mode Color --resolution 300'`,
-  ].join(" ");
+  const s = spinner();
+  const hpScan = findHpScan();
+
+  let scanPage: (out: string) => number | null;
+  if (hpScan) {
+    log.info(
+      pc.green(`Found local hp-scan at ${pc.bold(hpScan)}; using it instead of SSH scanimage.`),
+    );
+    scanPage = (out) => {
+      // hpaio produces page-oriented output directly, so no rotation is needed.
+      const res = spawnSync(
+        hpScan,
+        ["-m", "Color", "-r", "300", "-o", out],
+        { stdio: "ignore" },
+      );
+      return res.status;
+    };
+  } else {
+    const host = getSshHost(options.host);
+    const pass = getSshPassword(options.pass);
+    const hostname = extractHostname(host);
+
+    s.start(`Checking SSH connection to ${pc.cyan(hostname)}:22...`);
+
+    const reachable = await isHostReachable(host, 22, 3000);
+    if (!reachable) {
+      s.stop(pc.red(`Host ${hostname} is unreachable on port 22.`));
+      log.error(
+        "Please verify the Raspberry Pi is powered on and on the same network.",
+      );
+      process.exit(1);
+    }
+
+    s.stop(pc.green(`Host ${hostname} is online.`));
+    const scanCmd = [
+      "sshpass",
+      "-p",
+      pass,
+      "ssh",
+      "-o",
+      "StrictHostKeyChecking=no",
+      "-o",
+      "ConnectTimeout=5",
+      host,
+      `'echo '${pass}' | sudo -S scanimage --format=pnm --mode Color --resolution 300'`,
+    ].join(" ");
+
+    scanPage = (out) => {
+      const res = spawnSync(`${scanCmd} | magick - -rotate -90 "${out}"`, {
+        shell: true,
+        stdio: "ignore",
+      });
+      return res.status;
+    };
+  }
 
   while (true) {
     const num = getNextNumber(dir);
@@ -72,12 +124,9 @@ export async function scanCommand(options: ScanOptions = {}): Promise<void> {
     const out = join(dir, fileName);
 
     s.start(`Scanning page #${num}...`);
-    const res = spawnSync(`${scanCmd} | magick - -rotate -90 "${out}"`, {
-      shell: true,
-      stdio: "ignore",
-    });
+    const status = scanPage(out);
 
-    if (res.status !== 0) {
+    if (status !== 0) {
       s.stop(pc.red(`Scan failed on page #${num}`));
       const retry = await confirm({ message: "Try scanning this page again?" });
       if (retry) continue;

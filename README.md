@@ -17,7 +17,7 @@ This is when the nerdy parts of a programmer come into play.
 
 | Command | Action | Description |
 | :--- | :--- | :--- |
-| `jrnl scan` | **Remote Hardware Scanning** | Scans pages over SSH via `scanimage`, auto-increments page filenames (`JRNL-0001.png`), and auto-rotates images with ImageMagick. |
+| `jrnl scan` | **Hardware Scanning** | Uses a local `hp-scan` (HPLIP) installation when present, otherwise scans pages over SSH via `scanimage`; auto-increments page filenames (`JRNL-0001.png`) and rotates SSH scans with ImageMagick. |
 | `jrnl ocr` | **AI OCR Transcription** | Batch transcribes handwritten pages using Gemini (`gemini-3.5-flash-lite`) with automatic skip logic for existing transcriptions. |
 | `jrnl group` | **Automated Organization** | Sorts raw scans and transcriptions cleanly into `images/` and `texts/` folders. |
 | `jrnl stats` | **Volume Statistics** | Calculates per-page word counts, character totals, and aggregate volume metrics. |
