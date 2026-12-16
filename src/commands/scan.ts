@@ -32,6 +32,34 @@ export function findHpScan(
   return null;
 }
 
+export function buildSshBase(host: string, pass: string): string {
+  return [
+    "sshpass",
+    "-p",
+    pass,
+    "ssh",
+    "-o",
+    "StrictHostKeyChecking=no",
+    "-o",
+    "ConnectTimeout=5",
+    host,
+  ].join(" ");
+}
+
+export function buildRemoteHpScanProbeCmd(host: string, pass: string): string {
+  const script = String.raw`HP=\$(command -v hp-scan 2>/dev/null || echo /Library/Printers/hplip/hp-scan); [ -x \$HP ] && \$HP -L >/dev/null 2>&1`;
+  return `${buildSshBase(host, pass)} 'echo '${pass}' | sudo -S sh -c "${script}"'`;
+}
+
+export function buildRemoteHpScanCmd(host: string, pass: string): string {
+  const script = String.raw`HP=\$(command -v hp-scan 2>/dev/null || echo /Library/Printers/hplip/hp-scan); tmp=/tmp/jrnl-scan-\$\$.png; \$HP -m Color -r 300 -o \$tmp >/dev/null 2>&1; rc=\$?; if [ \$rc -eq 0 ]; then cat \$tmp; fi; rm -f \$tmp; exit \$rc`;
+  return `${buildSshBase(host, pass)} 'echo '${pass}' | sudo -S sh -c "${script}"'`;
+}
+
+export function buildRemoteScanimageCmd(host: string, pass: string): string {
+  return `${buildSshBase(host, pass)} 'echo '${pass}' | sudo -S scanimage --format=pnm --mode Color --resolution 300'`;
+}
+
 export function getNextNumber(dir: string): number {
   const re = /^JRNL-(\d{4})\.png$/;
   let max = 0;
@@ -96,26 +124,42 @@ export async function scanCommand(options: ScanOptions = {}): Promise<void> {
     }
 
     s.stop(pc.green(`Host ${hostname} is online.`));
-    const scanCmd = [
-      "sshpass",
-      "-p",
-      pass,
-      "ssh",
-      "-o",
-      "StrictHostKeyChecking=no",
-      "-o",
-      "ConnectTimeout=5",
-      host,
-      `'echo '${pass}' | sudo -S scanimage --format=pnm --mode Color --resolution 300'`,
-    ].join(" ");
+    s.start(`Checking for hp-scan on ${pc.cyan(hostname)}...`);
+    const probe = spawnSync(buildRemoteHpScanProbeCmd(host, pass), {
+      shell: true,
+      stdio: "ignore",
+    });
 
-    scanPage = (out) => {
-      const res = spawnSync(`${scanCmd} | magick - -rotate -90 "${out}"`, {
-        shell: true,
-        stdio: "ignore",
-      });
-      return res.status;
-    };
+    if (probe.status === 0) {
+      s.stop(
+        pc.green(
+          `Found hp-scan on ${pc.cyan(hostname)}; using it instead of scanimage.`,
+        ),
+      );
+      const hpScanCmd = buildRemoteHpScanCmd(host, pass);
+      scanPage = (out) => {
+        // hpaio produces page-oriented output directly, so no rotation is needed.
+        const res = spawnSync(`${hpScanCmd} | magick - "${out}"`, {
+          shell: true,
+          stdio: "ignore",
+        });
+        return res.status;
+      };
+    } else {
+      s.stop(
+        pc.dim(
+          `hp-scan not usable on ${pc.cyan(hostname)}; falling back to scanimage.`,
+        ),
+      );
+      const scanCmd = buildRemoteScanimageCmd(host, pass);
+      scanPage = (out) => {
+        const res = spawnSync(`${scanCmd} | magick - -rotate -90 "${out}"`, {
+          shell: true,
+          stdio: "ignore",
+        });
+        return res.status;
+      };
+    }
   }
 
   while (true) {

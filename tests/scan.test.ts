@@ -1,7 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { findHpScan, getNextNumber } from "../src/commands/scan";
+import {
+  buildRemoteHpScanCmd,
+  buildRemoteHpScanProbeCmd,
+  buildRemoteScanimageCmd,
+  findHpScan,
+  getNextNumber,
+} from "../src/commands/scan";
 
 describe("Scanner backend selection", () => {
   it("finds hp-scan on a custom PATH", () => {
@@ -31,6 +37,32 @@ describe("Scanner backend selection", () => {
     } finally {
       rmSync(testDir, { recursive: true, force: true });
     }
+  });
+
+  it("builds an SSH probe that checks hp-scan presence and usability", () => {
+    const cmd = buildRemoteHpScanProbeCmd("raspi@raspi.local", "secret");
+    expect(cmd).toContain("sshpass -p secret ssh");
+    expect(cmd).toContain("command -v hp-scan");
+    expect(cmd).toContain("hp-scan");
+    expect(cmd).toContain("-L");
+    expect(cmd).toContain("/Library/Printers/hplip/hp-scan");
+  });
+
+  it("builds an SSH hp-scan command that streams a temp PNG to stdout", () => {
+    const cmd = buildRemoteHpScanCmd("raspi@raspi.local", "secret");
+    expect(cmd).toContain("hp-scan");
+    expect(cmd).toContain("-m Color -r 300");
+    expect(cmd).toContain("/tmp/jrnl-scan-");
+    expect(cmd).toContain("cat \\$tmp");
+    expect(cmd).toContain("rm -f \\$tmp");
+    expect(cmd).not.toContain("scanimage");
+  });
+
+  it("keeps the scanimage fallback command unchanged", () => {
+    const cmd = buildRemoteScanimageCmd("raspi@raspi.local", "secret");
+    expect(cmd).toContain(
+      "sudo -S scanimage --format=pnm --mode Color --resolution 300",
+    );
   });
 
   it("increments the next journal page number", () => {
